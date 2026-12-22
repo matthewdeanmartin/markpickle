@@ -111,7 +111,7 @@ security-check:
 
 audit:
 	@echo "[pip-audit]"
-	$(UV_RUN) pip-audit --ignore-vuln CVE-2026-4539 --ignore-vuln PYSEC-2026-3740  # nltk: dev-only, no fixed release yet
+	$(UV_RUN) pip-audit --ignore-vuln CVE-2026-4539 --ignore-vuln PYSEC-2026-3740 --ignore-vuln CVE-2026-137940  # no fixed releases yet. nltk: dev-only. pillow: only ImageMath, which markpickle never calls
 
 test:
 	@echo "[test] workers=$(PYTEST_N)"
