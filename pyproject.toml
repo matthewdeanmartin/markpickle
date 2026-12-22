@@ -123,10 +123,12 @@ dev = [
     "metametameta>=0.1.14",
     # Rust extension build tool – used by `make build-rust` / `make build-rust-debug`
     "maturin>=1.4,<2.0",
-    "keepachangelog-manager-fork>=6.10.1",
+    "keepachangelog-manager-fork>=6.11.1",
 ]
 
 [tool.uv]
+# pydoc-fork 3.4.0 pins a docutils with known flaws; drop this once a newer one is out.
+override-dependencies = ["docutils>=0.23.1"]
 default-groups = ["dev"]
 
 [tool.uv.pip]
