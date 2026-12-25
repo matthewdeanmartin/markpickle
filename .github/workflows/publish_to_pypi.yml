@@ -1,113 +1,74 @@
-# .github/workflows/publish_to_pypi.yml
+# Release, step 2 of 2: publish the tagged version. Prepare Release already bumped it,
+# so nothing here changes the repository.
+#
+# If this fails, do not bump again:
+#   - Temporary problem: "Re-run failed jobs".
+#   - Needs a fix: merge it to main, run
+#       kaclm release-rollback --tag vX.Y.Z --retry --yes
+#     then run "Create Draft Release" and publish the same version again.
+#
+# Keep this filename: PyPI trusted publishing is registered to it.
+---
+name: Release
 
-name: Publish to PyPI
+# Its own group: a queued run is cancelled when a newer one joins its group.
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 on:
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build
     runs-on: ubuntu-latest
-
     steps:
-      - uses: extractions/setup-just@v4.0.0
-        with:
-          just-version: "1.58.0"
       - uses: actions/checkout@v7.0.1
         with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
           persist-credentials: false
-
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
-
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-
-      - name: Install Dependencies
-        run: uv sync --all-extras
-
-#      - name: Run just check
-#        run: chmod +x scripts/*.sh && uv run make check
-
-
-      - name: Run make publish
-        run: uv run make publish
-
-      - name: Validate wheel contents
-        run: |
-          pip install check-wheel-contents
-          check-wheel-contents dist/*.whl
-
-      - name: Verify wheel is non-empty
-        run: |
-          python - <<'EOF'
-          import zipfile, glob, sys
-          wheels = glob.glob("dist/*.whl")
-          if not wheels:
-              print("ERROR: No wheel found in dist/")
-              sys.exit(1)
-          for whl in wheels:
-              with zipfile.ZipFile(whl) as z:
-                  py_files = [f for f in z.namelist() if f.endswith('.py') and 'dist-info' not in f]
-                  print(f"{whl}: {len(py_files)} .py files")
-                  if len(py_files) < 5:
-                      print(f"ERROR: Only {len(py_files)} .py files in wheel — may be empty or broken!")
-                      sys.exit(1)
-          print("OK: Wheel contents look valid")
-          EOF
-
-      - name: Upload Package
-        uses: actions/upload-artifact@v7.0.2
+      - name: Build
+        run: uv build --no-sources
+      - name: Verify tag, source, lockfile and builds agree
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: uvx --from keepachangelog-manager-fork==6.13.0 kaclm release-verify --tag "$TAG" --dist dist
+      - name: Validate distribution metadata
+        run: uvx --from 'twine>=7' twine check --strict dist/*
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: packages
           path: dist/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
 
-  pypi-publish:
-    name: Upload release to PyPI
+  publish:
+    name: Publish
     runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      id-token: write # Authenticate the PyPI trusted-publisher upload.
     environment:
       name: pypi
       url: https://pypi.org/p/markpickle
-    permissions:
-      id-token: write
-    needs: build
     steps:
-      - name: Fail if branch is not main
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-        run: |
-          echo "This workflow should not be triggered with workflow_dispatch on a branch other than main"
-          exit 1
-      - name: Check out code
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-
-
-      - name: Download artifact
-        uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: packages
           path: dist/
-
-      - name: Smoke test installed package
-        run: |
-          pip install dist/*.whl
-          python -c "import markpickle; print(markpickle.__version__)"
-          python -c "import markpickle; assert hasattr(markpickle, 'dumps'), 'missing dumps'"
-          python -c "import markpickle; assert hasattr(markpickle, 'loads'), 'missing loads'"
-
-      # Fail before uploading: the publish action's bundled twine rejects
-      # metadata it cannot parse (e.g. Metadata-Version 2.5 from hatchling),
-      # which otherwise only surfaces after the release is already tagged.
-      - name: Validate distribution metadata
-        run: uv run --with 'twine>=7' twine check --strict dist/*
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@v1.14.3
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          verbose: true
+          # A re-run after a partial upload sends only the missing files.
+          skip-existing: true

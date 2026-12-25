@@ -1,0 +1,27 @@
+---
+name: Create Draft Release
+concurrency: draft-release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    name: Draft the merged, unpublished version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create or update the draft release.
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - name: Create draft release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uvx --from keepachangelog-manager-fork==6.13.0 kaclm github-release --repository "$GITHUB_REPOSITORY" --pending-only
