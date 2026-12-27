@@ -8,7 +8,7 @@ authors = [
 license = { text = "MIT" }
 readme = "README.md"
 requires-python = ">=3.11"
-keywords = ["serializer", "deserializer", "markdown", ]
+keywords = ["markdown", "serialization", "deserialization", "data-format"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -20,6 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Topic :: Text Processing :: Markup :: Markdown",
 ]
 dependencies = [
     # DOM Parser — hard dependency, AST renderer required.
