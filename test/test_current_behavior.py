@@ -730,6 +730,17 @@ class TestSugar:
         parsed = json.loads(result)
         assert parsed == {"a": 1}
 
+    @pytest.mark.documented_change
+    def test_markdown_to_json_preserves_dates_as_iso_strings(self):
+        markdown = "# due\n\n2024-02-29\n\n# count\n\n2\n"
+        result = markpickle.convert_markdown_to_json(markdown)
+        assert json.loads(result) == {"due": "2024-02-29", "count": 2}
+
+    def test_markdown_to_json_still_rejects_bytes(self):
+        markdown = markpickle.dumps(b"a")
+        with pytest.raises(TypeError, match="bytes"):
+            markpickle.convert_markdown_to_json(markdown)
+
     def test_json_roundtrip_via_markdown(self):
         original = {"name": "Alice", "city": "NYC"}
         md = markpickle.convert_json_to_markdown(json.dumps(original))

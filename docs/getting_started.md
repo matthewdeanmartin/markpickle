@@ -119,6 +119,8 @@ md = markpickle.convert_json_to_markdown('{"name": "Alice", "age": 30}')
 json_str = markpickle.convert_markdown_to_json("# name\n\nAlice\n\n# age\n\n30\n")
 ```
 
+When `loads()` infers a date, `convert_markdown_to_json()` writes it as a JSON string such as `"2024-02-29"`.
+
 ### CLI
 
 markpickle ships with a `markpickle` command (also available as `python -m markpickle`):
