@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "tag": "v3.0.0",
+  "version": "3.0.0",
+  "base_sha": "dc37402ca82675b8eee9b594104ce4f07aecc075",
+  "component": "default",
+  "repository": "matthewdeanmartin/markpickle",
+  "release_id": null,
+  "tag_sha": "",
+  "changelog": "CHANGELOG.md",
+  "version_files": [
+    "pyproject.toml",
+    "markpickle/__about__.py",
+    "uv.lock"
+  ]
+}
