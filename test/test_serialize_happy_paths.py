@@ -85,12 +85,12 @@ def test_dumps_top_level_list_of_dicts_uses_python_table_renderer() -> None:
 def test_dumps_nested_list_of_dicts_uses_python_table_renderer() -> None:
     result = dumps([[{"name": "Ada"}, {"name": "Grace"}]])
 
-    assert result == "| name  |\n| ----- |\n| Ada   |\n| Grace |\n"
+    assert result == "- | name  |\n  | ----- |\n  | Ada   |\n  | Grace |\n"
 
 
 def test_dumps_plain_list_and_dict_list_value_follow_list_paths() -> None:
     assert dumps(["Ada", "Grace"]) == "- Ada\n- Grace\n"
-    assert dumps({"team": ["Ada", "Grace"]}) == "- team\n  - Ada\n  - Grace\n"
+    assert dumps({"team": ["Ada", "Grace"]}) == "# team\n\n- Ada\n- Grace\n"
 
 
 def test_dumps_nested_dict_without_table_mode_uses_headers() -> None:
@@ -104,13 +104,13 @@ def test_dumps_nested_dict_without_table_mode_uses_headers() -> None:
     assert "Ada" in result
 
 
-def test_dumps_list_of_dicts_without_table_mode_uses_nested_dict_rendering() -> None:
+def test_dumps_list_of_dicts_without_table_mode_uses_headers_in_bullets() -> None:
     config = Config()
-    config.serialize_child_dict_as_table = False
+    config.serialize_list_of_dicts_as_table = False
 
     result = dumps([{"name": "Ada"}], config=config)
 
-    assert result == "  - name : Ada\n"
+    assert result == "- # name\n\n  Ada\n"
 
 
 def test_dumps_all_creates_config_for_default_handler() -> None:
@@ -134,7 +134,7 @@ def test_dump_all_sets_default_and_writes_separator() -> None:
 
     dump_all([1 + 2j, 3 + 4j], stream, config=config, default=lambda _value: "value")
 
-    assert stream.getvalue() == "value---\n\nvalue"
+    assert stream.getvalue() == "value\n---\n\nvalue"
     assert config.default is not None
 
 

@@ -9,10 +9,13 @@ Arbitrary strings might not pass or may pass but create values that still have u
 from __future__ import annotations
 
 import datetime
+import decimal
 import io
 import logging
+import re
 import textwrap
 import urllib.parse
+import uuid
 from typing import Any, Generator, Optional, TextIO, cast
 
 from markpickle import python_to_tables
@@ -29,6 +32,15 @@ from markpickle.mypy_types import (
     SerializableTypes,
 )
 from markpickle.split_file_code import is_markdown_separator
+from markpickle.unicode_text import (
+    markdown_inline_to_unicode,
+    to_bold,
+    to_italic,
+    to_monospace,
+)
+
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_HAS_DIGIT = re.compile(r"\d")
 
 
 def loads(value: str, config: Config | None = None, object_hook=None) -> SerializableTypes:
@@ -81,6 +93,14 @@ def extract_scalar(value: str, config: Config) -> ScalarTypes:
     if value in config.false_values:
         return False
 
+    if config.infer_uuid_types and _UUID.fullmatch(value):
+        return uuid.UUID(value)
+    if config.infer_complex_types and value.rstrip(")").endswith("j") and _HAS_DIGIT.search(value):
+        try:
+            return complex(value)
+        except ValueError:
+            pass
+
     # Attempt to parse as int or float
     # isnumeric() misses negative integers, so try int() first
     try:
@@ -88,19 +108,66 @@ def extract_scalar(value: str, config: Config) -> ScalarTypes:
     except ValueError:
         pass
     if is_float(value):
-        return float(value)
+        return decimal.Decimal(value) if config.infer_decimal_types else float(value)
 
-    # Attempt to parse as a date
-    dashes_in_year_month = 2
-    if value.count("-") == dashes_in_year_month:
+    # Attempt to parse as a date or datetime
+    if _HAS_DIGIT.search(value):
         try:
-            return datetime.datetime.strptime(value, "%Y-%m-%d").date()
+            return datetime.datetime.strptime(value, config.serialize_date_format).date()
         except ValueError:
-            # that wasn't a date!
+            pass
+        try:
+            return datetime.datetime.strptime(value, config.serialized_datetime_format)
+        except ValueError:
             pass
 
     # Return the value as a string if no other type matched
     return value
+
+
+def inline_text(token: dict[str, Any], config: Config, joiner: str = " ") -> str:
+    """Text of a paragraph, without its formatting or with it as Unicode symbols"""
+    if not config.preserve_formatting_as_unicode:
+        return strip_formatting(token, joiner)
+    styles = {"strong": to_bold, "emphasis": to_italic, "codespan": to_monospace}
+    parts: list[str] = []
+    for child in token["children"]:
+        if child["type"] == "linebreak":
+            parts.append(joiner)
+            continue
+        text = child["text"] if "text" in child else inline_text(child, config) if "children" in child else ""
+        style = styles.get(child["type"])
+        parts.append(style(text) if style else text)
+    return "".join(parts)
+
+
+def is_data_image(token: dict[str, Any]) -> bool:
+    """True for an image that carries its own bytes"""
+    return token["type"] == "image" and (token.get("src") or "").startswith("data:")
+
+
+def process_table(token: dict[str, Any], config: Config) -> ListTypes | None:
+    """Deserialize a paragraph that holds a table, or return None if it is something else"""
+    source = token.get("source", "")
+    if not python_to_tables.is_table(source):
+        return None
+    if config.tables_become_list_of_lists:
+        return cast(ListTypes, python_to_tables.parse_table_to_lists(source))
+
+    def cell(value: str) -> ScalarTypes:
+        if config.preserve_formatting_as_unicode:
+            value = markdown_inline_to_unicode(value)
+        return extract_scalar(value, config)
+
+    rows = cast(list[dict[str, str]], python_to_tables.parse_table_to_list_of_dict(source))
+    return cast(ListTypes, [{key: cell(value) for key, value in row.items()} for row in rows])
+
+
+def process_headers(tokens: MistuneTokenList, config: Config) -> PossibleDictTypes:
+    """Deserialize tokens that start with an ATX header to a dictionary"""
+    # handle people skipping to ## or ###
+    minimum = min(token["level"] for token in tokens if token["type"] == "heading")
+    return walk_dict(parse_outermost_dict(cast(list[PossibleDictTypes], tokens), minimum), config)
 
 
 def process_list(list_ast: Any, config: Config) -> ListTypes:
@@ -109,12 +176,19 @@ def process_list(list_ast: Any, config: Config) -> ListTypes:
     current_list: list[Any] = []
     for token in list_ast["children"]:
         if token["type"] == "list_item":
-            for child in token["children"]:
+            for position, child in enumerate(token["children"]):
+                if child["type"] == "heading":
+                    # An item with headers is a dictionary
+                    current_list.append(process_headers(token["children"][position:], config))
+                    break
                 if child["type"] in ("block_text", "paragraph"):
                     block_text = child
-                    if block_text["children"][0]["type"] == "text":
+                    table = process_table(block_text, config)
+                    if table is not None:
+                        current_list.append(table)
+                    elif block_text["children"][0]["type"] == "text":
                         # This fails if not all text!
-                        current_value = strip_formatting(block_text, ",")
+                        current_value = inline_text(block_text, config, ",")
                         scalar = extract_scalar(current_value, config)
                         current_list.append(scalar)
                     elif block_text["children"][0]["type"] == "link":
@@ -124,9 +198,11 @@ def process_list(list_ast: Any, config: Config) -> ListTypes:
                         current_list.append(cast(Any, url))
                     elif block_text["children"][0]["type"] in ("strong", "emphasis", "codespan"):
                         # Bold/italic/code-wrapped list items — strip formatting
-                        current_value = strip_formatting(block_text, " ")
+                        current_value = inline_text(block_text, config, " ")
                         scalar = extract_scalar(current_value, config)
                         current_list.append(scalar)
+                    elif is_data_image(block_text["children"][0]):
+                        current_list.append(extract_bytes(block_text["children"][0]["src"], config))
                     else:
                         raise NotImplementedError(block_text["children"])
                 elif child["type"] == "list":
@@ -181,9 +257,16 @@ def process_list_of_tokens(list_of_tokens: MistuneTokenList, config: Config) -> 
     return_value: SerializableTypes | None = None
 
     accumulate_a_tuple: list[SerializableTypes] = []
-    for token in list_of_tokens:
+    for original in list_of_tokens:
+        # block_text is what a paragraph is called in a list without blank lines
+        token: dict[str, Any] = {**original, "type": "paragraph"} if original["type"] == "block_text" else original
         if token["type"] == "newline":
             # Whitespace, no impact on datatype
+            continue
+
+        table = process_table(token, config) if token["type"] == "paragraph" else None
+        if table is not None:
+            accumulate_a_tuple.append(cast(SerializableTypes, table))
             continue
 
         if token["type"] == "list":
@@ -204,22 +287,11 @@ def process_list_of_tokens(list_of_tokens: MistuneTokenList, config: Config) -> 
             and token["children"][0]["type"] in ("text", "image")
         ):
             if token["children"][0]["type"] == "image":
-                return extract_bytes(token["children"][0]["src"], config)
+                accumulate_a_tuple.append(extract_bytes(token["children"][0]["src"], config))
+                continue
 
             # Root scalar
             current_text_value: str = token["children"][0]["text"]
-            if current_text_value.count("|") >= 2:
-                if config.tables_become_list_of_lists:
-                    return python_to_tables.parse_table_to_lists(current_text_value)
-                raw_table = python_to_tables.parse_table_to_list_of_dict(current_text_value)
-                return cast(
-                    "SerializableTypes | None",
-                    [
-                        {k: extract_scalar(v, config) if isinstance(v, str) else v for k, v in row.items()}
-                        for row in cast(list, raw_table)
-                    ],
-                )
-
             some_scalar = extract_scalar(current_text_value, config)
             accumulate_a_tuple.append(some_scalar)
 
@@ -230,7 +302,7 @@ def process_list_of_tokens(list_of_tokens: MistuneTokenList, config: Config) -> 
         ):
             # E.g. "Cat *and* Dog", which is 3 child tokens because of formatting
             # Also handles hard linebreaks (two trailing spaces → linebreak token)
-            current_value: str = strip_formatting(token)
+            current_value: str = inline_text(token, config)
             scalar = extract_scalar(current_value, config)
             accumulate_a_tuple.append(scalar)
         elif (
@@ -362,8 +434,7 @@ def load(value: TextIO, config: Config | None = None, object_hook=None) -> Seria
         minimum = min(item["level"] if item["type"] == "heading" else 100000000 for item in result)
         if missing_top_key(result) and config.deserialized_add_missing_key:
             result = parse_markdown("#" * minimum + f" {config.deserialized_missing_key_name}\n\n" + string_value)
-        outermost_dict = parse_outermost_dict(result, minimum)
-        outermost_dict = walk_dict(cast(PossibleDictTypes, outermost_dict), config)
+        outermost_dict = process_headers(result, config)
     else:
         dict_wrapper = True
         outermost_dict = {None: process_list_of_tokens(result, config)}
@@ -388,7 +459,7 @@ def load(value: TextIO, config: Config | None = None, object_hook=None) -> Seria
     return cast(SerializableTypes, outermost_dict)
 
 
-def walk_dict(outermost_dict: PossibleDictTypes, config: Config):
+def walk_dict(outermost_dict: PossibleDictTypes, config: Config) -> PossibleDictTypes:
     """Process all lists of tokens found anywhere in this dictionary"""
     if isinstance(outermost_dict, dict):
         for current_key, list_or_dict_of_tokens in outermost_dict.items():
@@ -399,7 +470,9 @@ def walk_dict(outermost_dict: PossibleDictTypes, config: Config):
                     cast(MistuneTokenList, list_or_dict_of_tokens), config
                 )
             elif isinstance(list_or_dict_of_tokens, dict):
-                outermost_dict[current_key] = walk_dict(cast(PossibleDictTypes, list_or_dict_of_tokens), config)
+                outermost_dict[current_key] = cast(
+                    SerializableTypes, walk_dict(cast(PossibleDictTypes, list_or_dict_of_tokens), config)
+                )
             else:
                 raise NotImplementedError("Expected list or dict")
     return outermost_dict

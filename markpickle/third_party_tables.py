@@ -27,4 +27,7 @@ def to_table_tablulate_style(value: Any) -> str:
         raise ImportError(
             "tabulate is required for tabulate-style tables. Install it with: pip install markpickle[tables]"
         ) from exc
+    if isinstance(value, dict) and not any(isinstance(item, (list, tuple)) for item in value.values()):
+        # A dict of scalars is a single row. Tabulate would take text for a column of characters.
+        return tabulate_mod.tabulate([value], headers="keys", tablefmt="github")
     return tabulate_mod.tabulate(value, tablefmt="github")

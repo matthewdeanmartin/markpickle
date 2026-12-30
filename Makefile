@@ -17,7 +17,7 @@ ifdef PYTEST_SEED
 PYTEST_RANDOM_ARGS := --randomly-seed=$(PYTEST_SEED)
 endif
 
-.PHONY: help lock sync format format-code format-docs lint lint-code ruff pylint type-check type-check-all type-check-mypy type-check-pyright type-check-ty type-check-docstrings security-check audit test compat compat-refresh compat-baseline-venv compat-wheel benchmark docs-format-check docs-links docs-build docs-test changelog-validate check-code check-docs check-all version-check release-status clean-dist build-package package-check publication-checks check publish github-actions-upgrade build-rust build-rust-debug build-rust-wheel check-rust test-rust clean-rust add-future-annotations
+.PHONY: help lock sync format format-code format-docs lint lint-code ruff pylint type-check type-check-all type-check-mypy type-check-pyright type-check-ty type-check-docstrings security-check audit test compat compat-refresh compat-baseline-venv compat-wheel benchmark docs-format-check docs-links docs-build docs-test changelog-validate check-code check-docs check-all version-check release-status clean-dist build-package package-check publication-checks check publish github-actions-upgrade add-future-annotations
 
 help:
 	@printf "%s\n" \
@@ -197,36 +197,6 @@ publish: publication-checks
 github-actions-upgrade:
 	@echo "[github-actions-upgrade]"
 	$(PINACT_RUN) -u
-
-# ---------------------------------------------------------------------------
-# Rust / maturin targets
-# ---------------------------------------------------------------------------
-
-build-rust:
-	@echo "[build-rust]"
-	$(UV_RUN) maturin develop --release
-
-build-rust-debug:
-	@echo "[build-rust-debug]"
-	$(UV_RUN) maturin develop
-
-build-rust-wheel:
-	@echo "[build-rust-wheel]"
-	$(UV_RUN) maturin build --release --out dist
-
-check-rust:
-	@echo "[check-rust]"
-	cargo check
-	cargo clippy -- -D warnings
-
-test-rust:
-	@echo "[test-rust]"
-	cargo test
-
-clean-rust:
-	@echo "[clean-rust]"
-	-cargo clean
-	-$(UV_RUN) python -c "from pathlib import Path; [path.unlink() for path in Path('markpickle').glob('_markpickle*.so')]; [path.unlink() for path in Path('markpickle').glob('_markpickle*.pyd')]"
 
 # ── Dogfooding targets (independent, not wired into check) ───────────────────
 

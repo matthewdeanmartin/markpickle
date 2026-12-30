@@ -32,7 +32,7 @@ markpickle.loads("-2.5")  # -2.5
 markpickle.dumps(True)     # "True"
 markpickle.dumps(False)    # "False"
 markpickle.loads("True")   # True
-markpickle.loads("false")  # False  (case-insensitive by default)
+markpickle.loads("false")  # False
 ```
 
 ### None
@@ -59,6 +59,8 @@ import datetime
 
 markpickle.dumps(datetime.datetime(2024, 1, 15, 10, 30, 45))
 # "2024-01-15 10:30:45"
+markpickle.loads("2024-01-15 10:30:45")
+# datetime.datetime(2024, 1, 15, 10, 30, 45)
 ```
 
 ### Bytes (as base64 data URLs)
@@ -125,6 +127,12 @@ markpickle.dumps([1, 2, ["a", "b"]])
 # - 2
 #   - a
 #   - b
+
+markpickle.dumps([[1, 2], [3, 4]])
+# - - 1
+#   - 2
+# - - 3
+#   - 4
 ```
 
 ### List of Dictionaries (becomes a table)
@@ -138,9 +146,30 @@ markpickle.dumps(data)
 # | dog    | Fido   |
 ```
 
+Every key found in any row gets a column, and a row without that key gets a blank cell. A `|` in a value is escaped.
+
+### List of Nested Dictionaries
+
+A dictionary that doesn't fit in a table becomes a list item with headers in it:
+
+```python
+markpickle.dumps([{"name": "Frisky", "likes": ["fish", "naps"]}, {"name": "Fido"}])
+# - # name
+#
+#   Frisky
+#
+#   # likes
+#
+#   - fish
+#   - naps
+# - # name
+#
+#   Fido
+```
+
 ## Tuples (as ordered lists)
 
-Tuples serialize as numbered markdown lists and ordered lists deserialize as tuples.
+Tuples serialize as numbered markdown lists. Numbered lists load as lists, unless you ask for tuples.
 
 ```python
 markpickle.dumps((1, 2, 3))
@@ -148,11 +177,11 @@ markpickle.dumps((1, 2, 3))
 # 2. 2
 # 3. 3
 
-markpickle.loads("1. Alice\n2. Bob\n3. Carol\n")
-# ("Alice", "Bob", "Carol")
+markpickle.loads("1. Alice\n2. Bob\n")
+# ["Alice", "Bob"]
+markpickle.loads("1. Alice\n2. Bob\n", config=Config(ordered_list_as_tuple=True))
+# ("Alice", "Bob")
 ```
-
-Disable with `Config(serialize_tuples_as_ordered_lists=False, ordered_list_as_tuple=False)`.
 
 ## Dictionaries
 
@@ -175,18 +204,6 @@ markpickle.dumps({"name": "Alice", "city": "NYC"})
 markpickle.dumps({"person": {"name": "Alice", "age": 30}})
 # # person
 #
-# | name  | age |
-# | ----- | --- |
-# | Alice | 30  |
-```
-
-With `serialize_child_dict_as_table=False`:
-
-```python
-config = Config(serialize_child_dict_as_table=False)
-markpickle.dumps({"person": {"name": "Alice", "age": 30}}, config=config)
-# # person
-#
 # ## name
 #
 # Alice
@@ -196,27 +213,33 @@ markpickle.dumps({"person": {"name": "Alice", "age": 30}}, config=config)
 # 30
 ```
 
+With `serialize_child_dict_as_table=True`, which loads back as a list of one dictionary:
+
+```python
+config = Config(serialize_child_dict_as_table=True)
+markpickle.dumps({"person": {"name": "Alice", "age": 30}}, config=config)
+# # person
+#
+# | name  | age |
+# | ----- | --- |
+# | Alice | 30  |
+```
+
+### Dict of Lists
+
+```python
+markpickle.dumps({"fruits": ["apple", "banana"]})
+# # fruits
+#
+# - apple
+# - banana
+```
+
 ### Deeply Nested Dicts (3+ levels)
 
 ```python
 markpickle.loads("# a\n\n## b\n\n### c\n\ndeep\n")
 # {"a": {"b": {"c": "deep"}}}
-```
-
-### Dict with Non-Flat Values (smart table heuristic)
-
-When a child dict contains nested dicts or lists, markpickle automatically uses ATX header nesting instead of tables:
-
-```python
-data = {"config": {"db": {"host": "localhost", "port": 5432}}}
-markpickle.dumps(data)
-# # config
-#
-# ## db
-#
-# | host      | port |
-# | --------- | ---- |
-# | localhost | 5432  |
 ```
 
 ## Tables
@@ -250,66 +273,7 @@ md = """| name  | age |
 | ----- | --- |
 | Alice | 30  |"""
 markpickle.loads(md)
-# [{"name": "Alice", "age": "30"}]
-```
-
-## YAML Front Matter
-
-Enable YAML front matter parsing with `Config(parse_yaml_frontmatter=True)`. When enabled,
-the `---` block at the top of a document is parsed as YAML and merged into the returned dict
-under the key `"frontmatter"`.
-
-### Reading Front Matter
-
-```python
-from markpickle import Config
-
-config = Config(parse_yaml_frontmatter=True)
-
-md = """---
-title: My Document
-date: 2024-01-15
----
-
-# name
-
-Alice
-
-# age
-
-30
-"""
-
-result = markpickle.loads(md, config=config)
-# result contains the body dict; frontmatter keys are accessible via result["frontmatter"]
-# {"frontmatter": {"title": "My Document", "date": "2024-01-15"}, "name": "Alice", "age": 30}
-```
-
-### Writing Front Matter
-
-To write a document with YAML front matter, prepend the `---` block manually or serialize
-your metadata dict separately:
-
-```python
-import yaml  # PyYAML or compatible library
-
-frontmatter = {"title": "Person Record", "version": 2}
-body = {"name": "Alice", "age": 30}
-
-front_block = "---\n" + yaml.dump(frontmatter, default_flow_style=False) + "---\n\n"
-md = front_block + markpickle.dumps(body)
-# ---
-# title: Person Record
-# version: 2
-# ---
-#
-# # name
-#
-# Alice
-#
-# # age
-#
-# 30
+# [{"name": "Alice", "age": 30}]
 ```
 
 ## Unicode Text Formatting
@@ -321,9 +285,9 @@ Preserve markdown bold/italic/monospace through round-tripping using Unicode Mat
 ```python
 from markpickle.unicode_text import to_bold, to_italic, to_monospace
 
-to_bold("hello")      # bold Unicode characters
-to_italic("hello")    # italic Unicode characters
-to_monospace("hello")  # monospace Unicode characters
+to_bold("hello")       # "𝐡𝐞𝐥𝐥𝐨"
+to_italic("hello")     # "ℎ𝑒𝑙𝑙𝑜"
+to_monospace("hello")  # "𝚑𝚎𝚕𝚕𝚘"
 ```
 
 ### Round-Trip Preservation
@@ -340,7 +304,7 @@ unicode_to_markdown(formatted_string)
 # "**hello** *world* `code`"
 ```
 
-Enable during deserialization with `Config(preserve_formatting_as_unicode=True)`.
+`Config(preserve_formatting_as_unicode=True)` does this for you in `loads` and `dumps`.
 
 ## Classes and Dataclasses
 

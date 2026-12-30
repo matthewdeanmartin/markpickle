@@ -122,4 +122,3 @@ ______________________________________________________________________
 - **mistune is and remains a hard dependency** — the entire deserialization pipeline depends on its AST format
 - `pip install markpickle` (no extras) installs only mistune; everything else is optional
 - GUI is always available to import (tkinter is stdlib) but the package does not import it at top level
-- Rust extension (`_rust_speedups.py`) remains a placeholder — not in scope for these phases

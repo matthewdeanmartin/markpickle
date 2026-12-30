@@ -138,14 +138,8 @@ make compat-wheel
 
 ## Python version compatibility
 
-markpickle supports **Python 3.9+**. Keep these rules in mind:
-
-- Always include `from __future__ import annotations` at the top of every `.py` file
-  (the `make format` target does this automatically).
-- Never use `X | Y` in runtime positions (`isinstance`, `cast`, `type()`) — use tuples
-  for `isinstance` and string literals for `cast`.
-- `zip(strict=True)` was added in 3.10 — do not use it.
-- `dataclasses.__getstate__` was added in 3.11 — use `dataclasses.asdict()` as a fallback.
+markpickle supports **Python 3.11+**. Always include `from __future__ import annotations` at the top of every
+`.py` file (the `make format` target does this automatically).
 
 Run the tox suite to verify across supported versions:
 

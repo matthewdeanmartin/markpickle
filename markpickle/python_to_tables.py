@@ -5,73 +5,135 @@ Function created with help of ChatGPT
 from __future__ import annotations
 
 import io
-from typing import Any, TextIO, cast
+import re
+from typing import Any, Callable, TextIO, cast
 
 from markpickle.mypy_types import ColumnsValuesTableType, DictTypes, ListTypes
 
+CellFormatter = Callable[[Any], str]
 
-def list_of_dict_to_markdown(builder: io.IOBase | TextIO, data: list[DictTypes], indent: int = 0) -> None:
-    """
-    Create a markdown table. Assumes dict are compatible (have similar keys) and shallow (no dicts of dict values)
-    """
-    row_id = 0
+# A backslash only needs escaping where a reader would take it for an escape.
+_ESCAPABLE = re.compile(r"\\(?=[!-/:-@\[-`{-~]|$)")
+_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
+_SEPARATOR_CELL = re.compile(r":?-+:?")
 
+
+def escape_cell(text: str) -> str:
+    """
+    Make text safe to put in a table cell.
+
+    >>> print(escape_cell("a|b"))
+    a\\|b
+    """
+    text = _ESCAPABLE.sub(r"\\\\", text).replace("|", r"\|")
+    return text.replace("\r\n", "<br>").replace("\n", "<br>")
+
+
+def split_row(row: str) -> list[str]:
+    """
+    Split a table row on the pipes that are not escaped, and unescape the cells.
+
+    >>> split_row("| a | b |")
+    ['a', 'b']
+    """
+    cells = [""]
+    position = 0
+    row = row.strip()
+    while position < len(row):
+        character = row[position]
+        if character == "\\" and position + 1 < len(row):
+            cells[-1] += row[position : position + 2]
+            position += 2
+            continue
+        if character == "|":
+            cells.append("")
+        else:
+            cells[-1] += character
+        position += 1
+    if len(cells) > 1 and not cells[0].strip():
+        cells = cells[1:]
+    if len(cells) > 1 and not cells[-1].strip():
+        cells = cells[:-1]
+    return [_ESCAPED.sub(r"\1", cell.strip()) for cell in cells]
+
+
+def _is_separator(row: str) -> bool:
+    """True for the row of dashes below the headings"""
+    return "|" in row and all(_SEPARATOR_CELL.fullmatch(cell.replace(" ", "")) for cell in split_row(row))
+
+
+def is_table(text: str) -> bool:
+    """
+    True if text is a heading row followed by a separator row.
+
+    >>> is_table("| a |\\n| - |\\n| 1 |")
+    True
+    >>> is_table("a|b|c")
+    False
+    """
+    rows = text.strip().split("\n", 2)
+    return len(rows) > 1 and "|" in rows[0] and _is_separator(rows[1])
+
+
+def parse_table_rows(md_table: str) -> list[list[str]]:
+    """Cells of the heading row and the data rows"""
+    rows = [row for row in md_table.strip().split("\n") if row.strip()]
+    if len(rows) > 1 and _is_separator(rows[1]):
+        del rows[1]
+    return [split_row(row) for row in rows]
+
+
+def _column_widths(data: list[DictTypes], formatter: CellFormatter) -> dict[str, int]:
+    """Width of every column found in any row, in order of first appearance"""
     column_widths: dict[str, int] = {}
-    for schema in data:
-        column_widths = column_widths | {key: 0 for key in schema}
-
     for datum in data:
         for key, value in datum.items():
-            # TODO: doesn't handle complex types (and maybe can't? markdown doesn't support nested tables, AFAIK)
-            max_width = max(len(str(key)), len(str(value)))
-            column_widths[key] = max(column_widths[key], max_width)
+            width = max(1, len(escape_cell(str(key))), len(escape_cell(formatter(value))))
+            column_widths[key] = max(column_widths.get(key, 0), width)
+    return column_widths
 
+
+def list_of_dict_to_markdown(
+    builder: io.IOBase | TextIO, data: list[DictTypes], indent: int = 0, formatter: CellFormatter = str
+) -> None:
+    """
+    Create a markdown table with a column for every key found in any row. A row without a key gets a blank cell.
+
+    Values should be scalars, markdown has no nested tables.
+    """
+    column_widths = _column_widths(data, formatter)
     for row_id, datum in enumerate(data):
-        include_header = row_id == 0
-        builder.write(dict_to_markdown(datum, include_header, column_widths, indent))
+        builder.write(dict_to_markdown(datum, row_id == 0, column_widths, indent, formatter))
 
 
 def dict_to_markdown(
-    data: DictTypes, include_header: bool = True, column_widths: dict[str, int] | None = None, indent: int = 0
+    data: DictTypes,
+    include_header: bool = True,
+    column_widths: dict[str, int] | None = None,
+    indent: int = 0,
+    formatter: CellFormatter = str,
 ) -> str:
-    """Convert dict to a header-value pair, or a header-value pair where values can be tables."""
-    # indentation = indent * " "
+    """Convert dict to a table row, with the heading above it if include_header. Columns follow column_widths."""
     if indent > 1:
         raise TypeError("Formatters will remove leading space on tables.")
 
-    # Extract the keys and values from the dictionary
-    keys = list(data.keys())
-    # values = list(data.values())
-
-    # Determine the maximum length of each key and value
-    # max_key_length = max(len(str(key)) for key in keys)
-
-    # why not used?
-    # max_value_length = max(len(str(value)) for value in values)
-
     if not column_widths:
-        column_widths = {key: 0 for key in data}
-        for key, value in data.items():
-            # TODO: doesn't handle complex types (and maybe can't? markdown doesn't support nested tables, AFAIK)
-            max_width = max(len(str(key)), len(str(value)))
-            column_widths[key] = max(column_widths[key], max_width)
+        column_widths = _column_widths([data], formatter)
 
-    # Build the header row
-    header = ""
-    separator = ""
+    def row(cells: list[str]) -> str:
+        return "| " + " | ".join(cells) + " |\n"
+
+    table = ""
     if include_header:
-        header = "| " + " | ".join([str(key).ljust(column_widths[key]) for key in keys]) + " |\n"
-        separator = "| " + " | ".join(["-" * column_widths[key] for key in keys]) + " |\n"
-
-    # Build the rows of the table
-    row = "| "
-    row += " | ".join(str(value).ljust(column_widths[key]) for key, value in data.items())
-    row += " |\n"
-
-    # Combine the header, separator, and rows into a single table
-    table = header + separator + row if include_header else row
-
-    return f"{table}"
+        table += row([escape_cell(str(key)).ljust(width) for key, width in column_widths.items()])
+        table += row(["-" * width for width in column_widths.values()])
+    table += row(
+        [
+            (escape_cell(formatter(data[key])) if key in data else "").ljust(width)
+            for key, width in column_widths.items()
+        ]
+    )
+    return table
 
 
 def parse_table_to_list_of_dict(md_table: str) -> ListTypes:
@@ -96,15 +158,11 @@ def parse_table_to_lists(md_table: str) -> ColumnsValuesTableType:
     """
     First element is headers, subsequent elements are rows.
     """
-    rows = md_table.strip().split("\n")
-    rows = [r for r in rows if len(set(r) - set("|- :"))]
+    rows = parse_table_rows(md_table)
     table: list[tuple[str, ...] | list[Any]] = []
-    for i, row in enumerate(rows):
-        cells = [_.strip() for _ in row.split("|")[1:-1]]
-        if i == 0:
-            num_cols = len(cells)
-        elif len(cells) != num_cols:
-            raise ValueError(f"Row has {len(cells)} cells, but expected {num_cols}")
+    for cells in rows:
+        if len(cells) != len(rows[0]):
+            raise ValueError(f"Row has {len(cells)} cells, but expected {len(rows[0])}")
         table.append(cells)
     return table
 

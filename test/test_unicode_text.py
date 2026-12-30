@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from markpickle.unicode_text import (
     from_bold,
     from_italic,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from markpickle import dumps
+from markpickle import Config, dumps
 
 
 def test_rooted_dictionary_of_list_values():
@@ -11,18 +11,23 @@ def test_rooted_dictionary_of_list_values():
             "c": ["7", "8", "9"],
         }
     )
-    assert markdown == """- a
-  - 1
-  - 2
-  - 3
-- b
-  - 4
-  - 5
-  - 6
-- c
-  - 7
-  - 8
-  - 9
+    assert markdown == """# a
+
+- 1
+- 2
+- 3
+
+# b
+
+- 4
+- 5
+- 6
+
+# c
+
+- 7
+- 8
+- 9
 """
 
 
@@ -61,7 +66,10 @@ def test_rooted_list_of_objects():
 
 
 def test_dict_of_dicts_as_tables():
-    markdown = dumps({"Best Cat": {"animal": "cat", "name": "Frisky"}, "Best Dog": {"animal": "dog", "name": "Fido"}})
+    markdown = dumps(
+        {"Best Cat": {"animal": "cat", "name": "Frisky"}, "Best Dog": {"animal": "dog", "name": "Fido"}},
+        config=Config(serialize_child_dict_as_table=True),
+    )
 
     assert markdown == """# Best Cat
 

@@ -25,10 +25,7 @@ markpickle.dumps("42")  # "42"
 
 When deserializing, `"42"` becomes `int(42)` if `infer_scalar_types=True`. The original type is lost. The same applies to floats, booleans, dates, and None.
 
-If you need to preserve the distinction between `42` and `"42"`, either:
-
-- Use `infer_scalar_types=False` (everything stays as strings)
-- Use YAML front matter to store type hints
+With `infer_scalar_types=False` nothing is inferred, everything stays a string.
 
 ## Strings With Markdown Syntax
 
@@ -41,49 +38,28 @@ markpickle.loads("# Not a header")  # {"Not a header": None}  -- oops!
 
 Problematic characters: `#`, `-`, `*`, `|`, `>`, `[`, `]`, `` ` ``, `_`, `~`, `\n`
 
-There is no escaping mechanism. If your string data contains markdown syntax, it will not round-trip correctly.
+There is no escaping mechanism, except for `|` in tables. If your string data contains markdown syntax, it will not round-trip correctly.
 
-## Nested Lists Flatten
+## Table Rows With Different Keys
 
-Nested lists beyond one level may not round-trip with the correct nesting depth:
-
-```python
-original = [[1, 2], [3, 4]]
-md = markpickle.dumps(original)    # "  - 1\n  - 2\n  - 3\n  - 4\n"
-markpickle.loads(md)               # [1, 2, 3, 4]  -- flattened!
-```
-
-A single level of nesting works:
+A table has the same columns in every row, so a missing key comes back as a blank:
 
 ```python
-original = [1, 2, [3, 4]]
-md = markpickle.dumps(original)    # "- 1\n- 2\n  - 3\n  - 4\n"
-markpickle.loads(md)               # [1, 2, [3, 4]]  -- correct
+original = [{"a": 1}, {"a": 2, "b": 3}]
+markpickle.loads(markpickle.dumps(original))  # [{"a": 1, "b": ""}, {"a": 2, "b": 3}]
 ```
 
-## Dict with List Values Lose Structure
+Use `Config(serialize_list_of_dicts_as_table=False)` if that matters.
 
-When a dict has list values and uses headers:
+## Child Dictionaries as Tables
+
+With `serialize_child_dict_as_table=True` a flat child dictionary becomes a table, and tables load as a **list** of dictionaries:
 
 ```python
-original = {"items": ["x", "y"]}
-md = markpickle.dumps(original)
-markpickle.loads(md)  # different structure
+config = Config(serialize_child_dict_as_table=True)
+original = {"k": {"a": 1, "b": 2}}
+markpickle.loads(markpickle.dumps(original, config=config))  # {"k": [{"a": 1, "b": 2}]}
 ```
-
-The header-section format doesn't clearly delimit where the list ends and the next key begins.
-
-## Nested Dict Round-Trip Shape Change
-
-When `serialize_child_dict_as_table=True` (default) and the child dict is flat:
-
-```python
-original = {"k": {"a": "1", "b": "2"}}
-md = markpickle.dumps(original)  # table under # k
-markpickle.loads(md)             # {"k": [{"a": "1", "b": "2"}]}
-```
-
-The dict becomes a table, and tables deserialize as a **list** of dicts (since tables represent tabular data with potentially multiple rows).
 
 ## Sets and Frozensets
 
@@ -94,17 +70,13 @@ config = Config()
 config.default = lambda x: str(sorted(x)) if isinstance(x, (set, frozenset)) else str(x)
 ```
 
-## Complex Nested Structures
+## Deeply Nested Dictionaries
 
-Markdown is fundamentally flat. While markpickle supports nesting through ATX header levels (`#`, `##`, `###`, etc.) and indented lists, there's a practical depth limit. ATX headers go to level 6 (`######`), so dict nesting beyond 6 levels cannot be represented.
+ATX headers go to level 6 (`######`), so dictionaries can only be directly inside each other 6 levels deep. `dumps` raises `ValueError` beyond that. A list in between starts over at level 1.
 
-## Tuple vs List Ambiguity
+## Tuples Load as Lists
 
-By default, tuples serialize as ordered lists and lists as unordered lists. But not all markdown parsers distinguish between ordered and unordered lists. If you need to be safe, disable ordered list handling:
-
-```python
-config = Config(serialize_tuples_as_ordered_lists=False, ordered_list_as_tuple=False)
-```
+Tuples serialize as numbered lists. Numbered lists are common in hand-written Markdown, so they load as lists unless you use `Config(ordered_list_as_tuple=True)`.
 
 ## Keys Must Be Strings
 
@@ -122,15 +94,6 @@ Leading/trailing whitespace in strings is not preserved. Markdown collapses whit
 ```python
 markpickle.dumps("  hello  ")   # "  hello  "
 markpickle.loads("  hello  ")   # "hello"  -- stripped
-```
-
-## Bytes May Not Round-Trip in Lists
-
-While standalone bytes round-trip via base64 data URLs, bytes inside lists may lose their type:
-
-```python
-markpickle.dumps([b"hello", b"world"])  # data URLs in list items
-# Deserialization of data URLs in list items may not reconstruct bytes
 ```
 
 ## Unicode Math Symbols Limitations
@@ -153,12 +116,10 @@ markpickle is designed to round-trip **its own output**. Feeding it arbitrary RE
 For reference, these types survive `dumps()` -> `loads()` intact:
 
 - Non-empty strings (without markdown syntax characters)
-- Positive integers
+- Integers
 - Floats
 - Booleans
-- Dates (as `datetime.date`)
-- Flat lists of the above
-- Flat dicts with string keys and scalar values
-- Lists of flat dicts (tables)
-- Tuples of scalars (via ordered lists)
-- Bytes (standalone, via base64 data URLs)
+- Dates and datetimes, to the second
+- Bytes (via base64 data URLs)
+- Non-empty lists and dicts of all of these, nested in any combination, if dicts have string keys
+- With opt-in config: tuples, `Decimal`, `complex` and `UUID`

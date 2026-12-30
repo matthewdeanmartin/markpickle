@@ -22,6 +22,7 @@ _EDITABLE_FIELDS = [
     "list_bullet_style",
     "serialize_dict_as_table",
     "serialize_child_dict_as_table",
+    "serialize_list_of_dicts_as_table",
     "serialize_tuples_as_ordered_lists",
     "ordered_list_as_tuple",
     "serialize_date_format",

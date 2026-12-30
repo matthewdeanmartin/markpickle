@@ -14,7 +14,7 @@ result = markpickle.loads("42", config=config)  # "42" (string, not int)
 
 ### `infer_scalar_types: bool = True`
 
-When `True`, markpickle attempts to convert strings to richer Python types during deserialization: integers, floats, booleans, None, and dates. When `False`, everything comes back as a string.
+When `True`, markpickle attempts to convert strings to richer Python types during deserialization: integers, floats, booleans, None, dates and datetimes. When `False`, everything comes back as a string.
 
 ```python
 config = Config(infer_scalar_types=True)
@@ -84,21 +84,14 @@ markpickle.dumps({"a": "1", "b": "2"}, config=config)
 # "- a : 1\n- b : 2\n"
 ```
 
-### `serialize_child_dict_as_table: bool = True`
+### `serialize_child_dict_as_table: bool = False`
 
-When `True`, flat child dictionaries (all scalar values) become Markdown tables. Non-flat child dicts always use ATX header recursion regardless of this setting.
+When `False`, a dictionary inside a dictionary uses deeper ATX headers, and loads back as a dictionary.
+
+When `True`, flat child dictionaries (all scalar values) become one-row Markdown tables. That is more compact, but a table loads back as a **list** of dictionaries. Non-flat child dicts always use headers. This was the default before 3.0.0.
 
 ```python
-config = Config(serialize_child_dict_as_table=True)
-markpickle.dumps({"cat": {"name": "Ringo", "age": 5}}, config=config)
-# # cat
-#
-# | name  | age |
-# | ----- | --- |
-# | Ringo | 5   |
-
-config = Config(serialize_child_dict_as_table=False)
-markpickle.dumps({"cat": {"name": "Ringo", "age": 5}}, config=config)
+markpickle.dumps({"cat": {"name": "Ringo", "age": 5}})
 # # cat
 #
 # ## name
@@ -108,11 +101,34 @@ markpickle.dumps({"cat": {"name": "Ringo", "age": 5}}, config=config)
 # ## age
 #
 # 5
+
+config = Config(serialize_child_dict_as_table=True)
+markpickle.dumps({"cat": {"name": "Ringo", "age": 5}}, config=config)
+# # cat
+#
+# | name  | age |
+# | ----- | --- |
+# | Ringo | 5   |
+```
+
+### `serialize_list_of_dicts_as_table: bool = True`
+
+When `True`, a list of flat dictionaries becomes a table. When `False`, each dictionary is a list item that holds ATX headers, which is what happens to dictionaries that don't fit in a table in any case.
+
+```python
+config = Config(serialize_list_of_dicts_as_table=False)
+markpickle.dumps([{"name": "Ringo"}, {"name": "Frisky"}], config=config)
+# - # name
+#
+#   Ringo
+# - # name
+#
+#   Frisky
 ```
 
 ### `serialize_tables_tabulate_style: bool = False`
 
-When `True`, use the `tabulate` library for table rendering instead of the built-in renderer.
+When `True`, use the `tabulate` library instead of the built-in renderer for the tables of `serialize_child_dict_as_table`.
 
 ### `serialize_force_final_newline: bool = False`
 
@@ -120,11 +136,11 @@ When `True`, ensure all serialized output ends with a newline.
 
 ### `serialize_date_format: str = "%Y-%m-%d"`
 
-strftime format string for `datetime.date` serialization.
+strftime format string for `datetime.date`, used both to write dates and to recognize them.
 
 ### `serialized_datetime_format: str = "%Y-%m-%d %H:%M:%S"`
 
-strftime format string for `datetime.datetime` serialization.
+strftime format string for `datetime.datetime`, used both to write datetimes and to recognize them.
 
 ### `list_bullet_style: str = "-"`
 
@@ -132,7 +148,7 @@ The bullet character for unordered lists. Common values: `-`, `*`, `+`.
 
 ### `serialize_tuples_as_ordered_lists: bool = True`
 
-When `True`, tuples serialize as ordered (numbered) lists.
+When `True`, tuples serialize as ordered (numbered) lists. When `False`, they serialize like lists.
 
 ```python
 markpickle.dumps((1, 2, 3))
@@ -155,7 +171,7 @@ When `True` and serializing an object with `__getstate__`, include a `python_typ
 
 When `True`, Markdown tables deserialize as `list[list[str]]`. When `False` (default), tables become `list[dict[str, str]]`.
 
-### `ordered_list_as_tuple: bool = True`
+### `ordered_list_as_tuple: bool = False`
 
 When `True`, ordered Markdown lists (`1. item`) deserialize as tuples. When `False`, they become regular lists.
 
@@ -173,11 +189,7 @@ The key name used when `deserialized_add_missing_key` inserts a synthetic header
 
 ### `preserve_formatting_as_unicode: bool = False`
 
-When `True`, inline markdown formatting (`**bold**`, `*italic*`, `` `code` ``) is converted to Unicode Mathematical Alphanumeric Symbols instead of being stripped. This preserves formatting information in plain Python strings.
-
-### `parse_yaml_frontmatter: bool = False`
-
-When `True`, detect and parse YAML front matter (`---...---`) at the start of a document. The front matter is stripped before normal parsing; use `loads_with_frontmatter()` to access it.
+When `True`, inline markdown formatting (`**bold**`, `*italic*`, `` `code` ``) is converted to Unicode Mathematical Alphanumeric Symbols instead of being stripped, and those symbols are written as Markdown formatting when serializing. This preserves formatting information in plain Python strings.
 
 ## Default Callback
 

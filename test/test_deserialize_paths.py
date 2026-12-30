@@ -6,8 +6,8 @@ import urllib.parse
 import pytest
 
 import markpickle
-from markpickle.deserialize import process_list_of_tokens
 from markpickle._mistune_compat import parse_markdown
+from markpickle.deserialize import process_list_of_tokens
 
 
 def test_markdown_link_in_list_becomes_parsed_url():

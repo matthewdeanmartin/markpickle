@@ -16,8 +16,10 @@ markpickle converts between Python objects and Markdown using a two-phase approa
 | `True`/`False` | `bool` | Inferred on load |
 | `None`/`nil` | `None` | Inferred on load |
 | `YYYY-MM-DD` | `datetime.date` | Inferred on load |
+| `YYYY-MM-DD HH:MM:SS` | `datetime.datetime` | Inferred on load |
 | `- item` (unordered list) | `list` | Both |
-| `1. item` (ordered list) | `tuple` | Both |
+| `1. item` (ordered list) | `tuple` | Dump, and load if opted in |
+| `- # Header` | `dict` in a `list` | Both |
 | `# Header` | dict key (level 1) | Both |
 | `## Header` | nested dict key (level 2) | Both |
 | `### Header` ... `###### Header` | deeper nesting (levels 3-6) | Both |
@@ -35,7 +37,7 @@ Multiple Python objects can be stored in a single file, separated by horizontal 
 
 Scalars are the leaf values. During serialization, Python types are converted to their string representation. During deserialization, type inference attempts to recover the original type.
 
-Type inference order: None -> bool -> int -> float -> date -> string (fallback).
+Type inference order: None -> bool -> int -> float -> date -> datetime -> string (fallback). UUID, complex and `Decimal` are recognized if opted in.
 
 When `infer_scalar_types=False`, no inference runs and everything stays as a string.
 
@@ -65,30 +67,30 @@ value
 
 ## Tables
 
-Flat dictionaries (all scalar values) nested inside another dict can be rendered as Markdown tables. This is controlled by `serialize_child_dict_as_table`.
+A list of flat dictionaries (all scalar values) becomes a table with a column for every key. A dictionary with nested dicts or lists, bytes or line breaks in it doesn't fit in a table, so that list becomes bullets with headers inside.
 
-The **table heuristic** (new in 2.0.0): only flat dicts (no nested dicts/lists/sets as values) become tables. Non-flat dicts always use ATX header recursion.
+A table always loads as a list. That is why a dictionary inside a dictionary uses headers, unless you ask for a table with `serialize_child_dict_as_table`.
+
+Cells load as written, minus backslash escapes: `**bold**` in a cell keeps its asterisks.
 
 ## Lists
 
 Unordered lists use bullet markers (`-`, `*`, or `+`). Nested lists are indented.
 
-Ordered lists (`1.`, `2.`, etc.) represent tuples.
+A list below a scalar is written as a sublist of its bullet, any other list gets a bullet of its own (`- - 1`).
+
+Tuples are written as ordered lists (`1.`, `2.`, etc.). These load as tuples with `ordered_list_as_tuple=True`, and as lists otherwise.
 
 ## The AST
 
 markpickle uses `mistune` in AST mode with the `def_list` plugin. The parser produces a token list that markpickle walks to build Python objects. The key token types handled:
 
 - `heading` -> dict keys
-- `list` -> Python lists (or tuples if ordered)
+- `list` -> Python lists (or tuples, if ordered and opted in)
 - `paragraph` -> scalar values
 - `block_code` -> string values
 - `def_list` -> single-pair dicts
 - Images with data URLs -> bytes
-
-## Front Matter
-
-When `parse_yaml_frontmatter=True`, markpickle detects YAML front matter (a block between `---` delimiters at the start of the document). This is parsed with a simple built-in key-value parser (no pyyaml dependency) and stripped before normal processing.
 
 ## Unicode Text Formatting
 

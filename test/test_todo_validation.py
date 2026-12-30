@@ -14,20 +14,16 @@ from markpickle import dumps, loads, loads_all
 
 # ---------------------------------------------------------------------------
 # Bug: "Doesn't deserialize python nested dict to ATX headers, except 1st level"
-# STATUS: CONFIRMED - default config serializes nested dict as TABLE (not ATX),
-#         and that table round-trips to list-of-dict, not the original nested dict.
+# STATUS: FIXED in 3.0.0
 # ---------------------------------------------------------------------------
 
 
-def test_nested_dict_roundtrip_default_config_fails():
-    """Default config serializes nested dict as a table, not ATX headers.
-    Round-trip fails: {outer: {k: v}} -> [{'k': 'v'}] (list-of-dict from table)."""
+def test_nested_dict_roundtrip_default_config():
+    """Default config serializes nested dict as ATX headers."""
     data = {"outer": {"inner1": "val1", "inner2": "val2"}}
     serialized = dumps(data)
     deserialized = loads(serialized)
-    # This is the WRONG result - it comes back as a list-of-dict (from table parsing)
-    assert deserialized == {"outer": [{"inner1": "val1", "inner2": "val2"}]}
-    assert deserialized != data  # bug confirmed
+    assert deserialized == data
 
 
 def test_nested_dict_atx_roundtrip_works_when_handwritten():
@@ -74,20 +70,16 @@ def test_dodgy_atx_paragraph_with_trailing_spaces():
 
 # ---------------------------------------------------------------------------
 # Bug: "nested lists failing again"
-# STATUS: PARTIALLY CONFIRMED
-#   - list-of-lists (all nested): loses outer structure entirely (flattened)
-#   - mixed list with nested sublist: WORKS fine
+# STATUS: FIXED in 3.0.0
 # ---------------------------------------------------------------------------
 
 
-def test_list_of_lists_flattened_on_serialize():
-    """A list that IS entirely sublists loses its outer structure when serialized."""
+def test_list_of_lists_keeps_structure():
+    """A list that IS entirely sublists keeps its outer structure when serialized."""
     data = [[1, 2], [3, 4]]
     serialized = dumps(data)
     deserialized = loads(serialized)
-    # Serialized as flat indented list, outer container lost:
-    assert deserialized != data  # bug confirmed
-    assert deserialized == [1, 2, 3, 4]  # actual (wrong) result
+    assert deserialized == data
 
 
 def test_mixed_list_with_sublist_works():
@@ -197,7 +189,7 @@ def test_multi_para_with_bold_returns_tuple_not_string():
 
 # ---------------------------------------------------------------------------
 # Data format: columnar dict-of-lists -> table
-# STATUS: NOT DONE - serializes each list as a string repr in a table cell
+# STATUS: NOT DONE - but it round-trips, as headers with lists
 # ---------------------------------------------------------------------------
 
 
@@ -210,5 +202,5 @@ def test_columnar_dict_of_lists_not_supported():
         }
     }
     serialized = dumps(data)
-    # Currently puts stringified lists in table cells:
-    assert "['Alice', 'Bob']" in serialized  # not the desired row-per-person table
+    assert "|" not in serialized  # not the desired row-per-person table
+    assert loads(serialized) == data

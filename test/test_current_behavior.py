@@ -261,11 +261,10 @@ class TestSerializeLists:
         result = markpickle.dumps(["hello", "42", "True"])
         assert result == "- hello\n- 42\n- True\n"
 
-    def test_nested_list_flattens_indent(self):
-        """Nested lists use indentation."""
+    def test_nested_list_keeps_parent_bullets(self):
+        """Fixed in 3.0.0: each inner list gets a bullet of its own."""
         result = markpickle.dumps([[1, 2], [3, 4]])
-        # Known quirk: nested lists are indented but not wrapped in parent bullets
-        assert result == "  - 1\n  - 2\n  - 3\n  - 4\n"
+        assert result == "- - 1\n  - 2\n- - 3\n  - 4\n"
 
     def test_list_of_dicts_becomes_table(self):
         result = markpickle.dumps([{"a": "1", "b": "2"}, {"a": "3", "b": "4"}])
@@ -275,9 +274,9 @@ class TestSerializeLists:
 
     def test_list_of_dicts_no_table(self):
         c = Config()
-        c.serialize_child_dict_as_table = False
+        c.serialize_list_of_dicts_as_table = False
         result = markpickle.dumps([{"a": "1"}, {"a": "2"}], config=c)
-        # Without tables, dicts in lists use bullet style
+        # Without tables, dicts in lists use headers
         assert "|" not in result
 
 
@@ -319,17 +318,18 @@ class TestSerializeDicts:
 
     def test_dict_with_list_values(self):
         result = markpickle.dumps({"fruits": ["apple", "banana"], "vegs": ["carrot"]})
-        assert result == "- fruits\n  - apple\n  - banana\n- vegs\n  - carrot\n"
+        assert result == "# fruits\n\n- apple\n- banana\n\n# vegs\n\n- carrot\n"
 
     def test_nested_dict_becomes_table(self):
-        """With default config, a child dict becomes a table."""
-        result = markpickle.dumps({"cat": {"name": "Ringo", "species": "Felix"}})
+        """With serialize_child_dict_as_table=True, a child dict becomes a table."""
+        c = Config(serialize_child_dict_as_table=True)
+        result = markpickle.dumps({"cat": {"name": "Ringo", "species": "Felix"}}, config=c)
         assert "# cat" in result
         assert "| name" in result
         assert "| Ringo" in result
 
     def test_nested_dict_no_table(self):
-        """With serialize_child_dict_as_table=False, child dict recurses with deeper ATX headers."""
+        """By default, child dict recurses with deeper ATX headers."""
         c = Config()
         c.serialize_child_dict_as_table = False
         result = markpickle.dumps({"cat": {"name": "Ringo", "species": "Felix"}}, config=c)
@@ -426,9 +426,9 @@ class TestSerializeTables:
         assert len(lines) == 3  # header, separator, 1 row
 
     def test_child_dict_as_table(self):
-        """A dict value that is itself a flat dict becomes a table under its header."""
+        """A dict value that is itself a flat dict can become a table under its header."""
         data = {"section": {"a": "1", "b": "2"}}
-        result = markpickle.dumps(data)
+        result = markpickle.dumps(data, config=Config(serialize_child_dict_as_table=True))
         assert "# section" in result
         assert "|" in result
 
@@ -555,23 +555,15 @@ class TestRoundTrip:
         val = [{"a": 1, "b": 2}, {"a": 3, "b": 4}]
         assert markpickle.loads(markpickle.dumps(val)) == val
 
-    def test_nested_dict_roundtrip_becomes_list_of_dicts(self):
-        """Known quirk: nested dict serializes as table, deserializes as
-        list-of-dicts wrapped in outer dict. NOT the same shape."""
+    def test_nested_dict(self):
+        """Fixed in 3.0.0: used to load as a list of one dict."""
         val = {"cat": {"name": "Ringo", "species": "Felix"}}
-        result = markpickle.loads(markpickle.dumps(val))
-        # Round-trip changes shape!
-        assert result == {"cat": [{"name": "Ringo", "species": "Felix"}]}
-        assert result != val
+        assert markpickle.loads(markpickle.dumps(val)) == val
 
-    def test_dict_with_list_values_loses_structure(self):
-        """Known quirk: dict with list values loses dict structure on round-trip."""
+    def test_dict_with_list_values(self):
+        """Fixed in 3.0.0: used to load as ["fruits", ["apple", "banana"]]."""
         val = {"fruits": ["apple", "banana"]}
-        md = markpickle.dumps(val)
-        result = markpickle.loads(md)
-        # Becomes a flat list, not a dict
-        assert result == ["fruits", ["apple", "banana"]]
-        assert result != val
+        assert markpickle.loads(markpickle.dumps(val)) == val
 
     def test_bytes_roundtrip(self):
         val = b"hello bytes"
@@ -872,7 +864,8 @@ class TestConfigDefaults:
         assert c.tables_become_list_of_lists is False
         assert c.serialize_headers_are_dict_keys is True
         assert c.serialize_dict_as_table is False
-        assert c.serialize_child_dict_as_table is True
+        assert c.serialize_child_dict_as_table is False
+        assert c.serialize_list_of_dicts_as_table is True
         assert c.serialize_tables_tabulate_style is False
         assert c.serialize_force_final_newline is False
         assert c.serialize_bytes_mime_type == "image/png"
@@ -911,18 +904,11 @@ class TestKnownQuirks:
         assert isinstance(result, int)
 
     def test_nested_dict_table_roundtrip_shape_change(self):
-        """dict -> table -> list-of-dicts. Shape changes."""
+        """dict -> table -> list-of-dicts. Shape changes, if tables for child dicts are asked for."""
         original = {"k": {"a": "1", "b": "2"}}
-        result = markpickle.loads(markpickle.dumps(original))
+        result = markpickle.loads(markpickle.dumps(original, Config(serialize_child_dict_as_table=True)))
         assert result != original
         assert isinstance(result["k"], list)
-
-    def test_dict_list_values_lose_keys(self):
-        """Dict with list values becomes a flat list."""
-        original = {"items": ["x", "y"]}
-        md = markpickle.dumps(original)
-        result = markpickle.loads(md)
-        assert result != original
 
     def test_infer_scalar_types_false_returns_strings(self):
         """Fixed in 2.0.0: infer_scalar_types=False now truly returns all strings."""
@@ -948,11 +934,3 @@ class TestKnownQuirks:
         assert markpickle.dumps(None) == ""
         assert markpickle.dumps({}) == ""
         assert markpickle.dumps([]) == ""
-
-    def test_nested_list_loses_structure(self):
-        """Nested list serialization flattens the nesting."""
-        original = [[1, 2], [3, 4]]
-        md = markpickle.dumps(original)
-        result = markpickle.loads(md)
-        # Goes from [[1,2],[3,4]] -> flat or re-nested differently
-        assert result != original

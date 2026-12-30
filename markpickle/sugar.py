@@ -19,4 +19,5 @@ def convert_json_to_markdown(json_string: str) -> str:
 def convert_markdown_to_json(markdown_string: str) -> str:
     """Convert from one string representation to another, markdown to json"""
     markdown_as_dict = loads(markdown_string)
-    return json.dumps(markdown_as_dict)
+    # Dates and other inferred types have no JSON equivalent; write them as text, as the CLI does.
+    return json.dumps(markdown_as_dict, default=str)

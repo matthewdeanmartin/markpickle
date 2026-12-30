@@ -4,8 +4,8 @@ import base64
 import io
 
 import markpickle
-from markpickle.deserialize import extract_scalar, missing_top_key
 from markpickle._mistune_compat import parse_markdown
+from markpickle.deserialize import extract_scalar, missing_top_key
 
 
 def test_empty_document_uses_configured_empty_value():

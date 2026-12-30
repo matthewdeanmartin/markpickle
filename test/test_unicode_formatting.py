@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from markpickle.unicode_formatting import convert_markup_to_terminal
 
 

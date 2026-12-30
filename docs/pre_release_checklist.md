@@ -85,7 +85,7 @@ Verify manually:
 uv run tox
 ```
 
-All configured Python versions (currently 3.9, 3.10, 3.11, 3.14) must pass. If a version
+All configured Python versions (currently 3.11 to 3.14) must pass. If a version
 was added or removed, update `tox.ini` and document it in `CHANGELOG.md`.
 
 ## 6. Package build and inspection

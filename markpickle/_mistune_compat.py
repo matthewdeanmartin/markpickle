@@ -154,6 +154,19 @@ def _normalize(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return _merge_text_runs(result)
 
 
+def _keep_source(_markdown: Any, state: Any) -> None:
+    """Hook that keeps the markdown of each paragraph, which inline parsing would otherwise consume.
+
+    Tables are read from it: once escapes are resolved, a pipe in a cell looks like the end of the cell.
+    """
+    pending = list(state.tokens)
+    while pending:
+        token = pending.pop()
+        if token.get("type") in ("paragraph", "block_text") and "text" in token:
+            token["attrs"] = {**(token.get("attrs") or {}), "source": token["text"]}
+        pending.extend(token.get("children") or [])
+
+
 def parse_markdown(string_value: str, plugins: list[str] | None = None) -> list[dict[str, Any]]:
     """Parse markdown into a mistune-2-shaped AST.
 
@@ -163,11 +176,14 @@ def parse_markdown(string_value: str, plugins: list[str] | None = None) -> list[
 
     Returns:
         The AST as a list of nodes, in the mistune 2 shape, on any supported mistune.
+        Paragraphs also have their markdown as ``source``.
     """
     if plugins is None:
         plugins = ["def_list"]
     parser = mistune.create_markdown(renderer="ast", plugins=plugins)
-    result = parser.parse(string_value)
+    if _MISTUNE_MAJOR >= 3:
+        parser.before_render_hooks.append(_keep_source)
+    result: Any = parser.parse(string_value)
 
     # mistune 3's parse() returns (tokens, state); mistune 2's returned just the tokens.
     if isinstance(result, tuple):

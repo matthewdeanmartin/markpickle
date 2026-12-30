@@ -31,6 +31,7 @@ import io
 from typing import Any
 
 from markpickle._mistune_compat import parse_markdown
+from markpickle.python_to_tables import is_table, parse_table_rows
 
 # ---------------------------------------------------------------------------
 # Internal text extraction
@@ -93,18 +94,9 @@ def _list_items(list_token: dict[str, Any]) -> list[Any]:
 
 def _parse_table_text(text: str) -> dict[str, Any] | None:
     """Parse a pipe-delimited table from a paragraph text node."""
-    lines = [ln.strip() for ln in text.strip().splitlines()]
-    lines = [ln for ln in lines if set(ln) - set("| :-")]
-    if len(lines) < 1:
+    if not is_table(text):
         return None
-    rows = []
-    for line in lines:
-        # Strip leading/trailing | then split
-        stripped = line.strip().strip("|")
-        cells = [c.strip() for c in stripped.split("|")]
-        rows.append(cells)
-    if not rows:
-        return None
+    rows = parse_table_rows(text)
     headers = rows[0]
     data_rows = rows[1:]
     return {"tag": "table", "headers": headers, "rows": data_rows}
@@ -124,14 +116,9 @@ def _token_to_node(token: dict[str, Any]) -> dict[str, Any] | None:
         return {"tag": f"h{level}", "text": _inline_text(token)}
 
     if t == "paragraph":
-        children = token.get("children", [])
-        # Single text child that looks like a table
-        if len(children) == 1 and children[0]["type"] == "text":
-            raw = children[0]["text"]
-            if raw.count("|") >= 2:
-                table = _parse_table_text(raw)
-                if table:
-                    return table
+        table = _parse_table_text(token.get("source", ""))
+        if table:
+            return table
         return {"tag": "p", "text": _inline_text(token)}
 
     if t == "list":

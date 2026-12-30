@@ -52,22 +52,12 @@ running the full suite.
 
 Every `.py` file in `markpickle/` and `test/` must start with
 `from __future__ import annotations`. This allows `X | Y` union syntax in **annotations**
-on Python 3.9+. The `make format` target (`scripts/add_future_annotations.py`) enforces
+on any supported Python. The `make format` target (`scripts/add_future_annotations.py`) enforces
 this automatically.
 
-### Python 3.9+ compatibility rules
+### Python version
 
-markpickle supports Python 3.9+. The following patterns break on 3.9 and must be avoided:
-
-| Bad (3.10+) | Good (3.9+) |
-| -------------------------------- | ------------------------------------ |
-| `isinstance(x, A \| B)` | `isinstance(x, (A, B))` |
-| `cast(A \| B, x)` at runtime | `cast("A \| B", x)` (string literal) |
-| `zip(a, b, strict=True)` | `zip(a, b)` (add a manual length check) |
-| `dataclass.__getstate__()` | `dataclasses.asdict(obj)` as fallback |
-
-Do not remove `from __future__ import annotations` thinking it's unnecessary — it is the
-only thing making `X | Y` legal in annotation positions on 3.9.
+markpickle supports Python 3.11+.
 
 ### Type annotations
 
@@ -124,11 +114,11 @@ make check-code
 
 - **Don't add functions to `__init__.py` without also adding them to `__all__`** — the
   public API is explicit.
-- **Don't reference functions in docs that don't exist** — `examples.md` once referenced
-  `loads_with_frontmatter()` which was never implemented. Verify against `__init__.py`
-  before documenting.
-- **Tables in Markdown are detected by pipe count**, not by a dedicated token in some
-  mistune configurations. Check `python_to_tables.py` before changing table parsing.
+- **Don't document features that don't exist** — the 2.0.0 docs described several that were
+  taken out before the release. `test/test_docs_examples.py` runs the examples, so give
+  each one its result in a comment.
+- **Tables in Markdown are detected by their separator row**, in the source of a paragraph,
+  not by a token of mistune. Check `python_to_tables.py` before changing table parsing.
 - **`None` serializes to an empty string** — this is intentional and documented in
   `limitations.md`. Do not "fix" it without understanding the design trade-offs.
 - **Falsy values in general are lossy** — `0`, `False`, `[]`, `{}` all round-trip

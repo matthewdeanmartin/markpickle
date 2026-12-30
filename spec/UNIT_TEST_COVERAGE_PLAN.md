@@ -17,7 +17,7 @@ Add behavior-focused unit tests in small groups. Prefer isolated functions and h
 5. **Serialization and table helpers** — cover custom defaults, falsy values, table rendering/parsing modes, and error paths through public APIs.
 6. **CLI** — cover convert/validate/doctor success and failure paths with captured streams and temporary files.
 7. **GUI logic** — prioritize non-window state/panel helper methods; use fake widgets or Tk only where the environment supports headless execution.
-8. **Optional/compatibility modules** — test compatibility shims and optional Rust/image integrations with skip conditions when unavailable.
+8. **Optional/compatibility modules** — test compatibility shims and optional image integrations with skip conditions when unavailable.
 
 ## Completion criteria
 

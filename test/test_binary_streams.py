@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import io
-
 from unittest.mock import patch
 
 import pytest
@@ -14,9 +13,7 @@ from markpickle.config_class import Config
 def test_bytes_to_markdown_uses_default_alt_text_and_configured_mime_type():
     config = Config(serialize_bytes_mime_type="application/octet-stream")
 
-    assert bytes_to_markdown(None, b"hello", config) == (
-        "![bytes](data:application/octet-stream;base64,aGVsbG8=)"
-    )
+    assert bytes_to_markdown(None, b"hello", config) == ("![bytes](data:application/octet-stream;base64,aGVsbG8=)")
 
 
 def test_bytes_to_markdown_preserves_explicit_alt_text():

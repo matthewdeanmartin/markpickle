@@ -65,15 +65,14 @@ of mistune or one of the other markdown parsers.
 ### Supported Types
 
 - Scalar values: strings, integers, floats, booleans, `None`
-- Dates (`datetime.date`) and datetimes (`datetime.datetime`)
-- Complex numbers, `decimal.Decimal`, and `uuid.UUID` (opt-in via `Config`)
+- Dates (`datetime.date`) and datetimes (`datetime.datetime`, to the second)
+- Complex numbers, `decimal.Decimal`, and `uuid.UUID` (they load as such if opted in via `Config`, else as text or float)
 - Bytes serialized as base64 data URLs
-- Lists of scalar values, including nested lists
-- Tuples (as numbered ordered lists)
-- Dictionaries with scalar, list, or nested dict values
-- Lists of dictionaries (as Markdown tables)
-- YAML front matter (opt-in via `Config`)
-- Unicode text formatting preservation (bold/italic/monospace)
+- Lists, including nested lists and lists that mix scalars, lists and dictionaries
+- Tuples (as numbered ordered lists; they load as tuples if opted in via `Config`, else as lists)
+- Dictionaries with scalar, list, or nested dict values, up to 6 levels of dictionaries
+- Lists of flat dictionaries (as Markdown tables), and of nested ones (as headers inside bullets)
+- Unicode text formatting preservation (bold/italic/monospace, opt-in via `Config`)
 - Objects with `__getstate__` or `__dict__`, and dataclasses
 - Partial support for blanks/string with leading/trailing whitespace
 
@@ -101,8 +100,9 @@ README.md file is not expected to always work. For that, you should use mistune'
 
 ### Round Tripping
 
-Some but not all data structures will be round-trippable. The goal is that the sort of dicts you get from loading JSON
-will be round-trippable, provided everything is a string.
+Some but not all data structures will be round-trippable. The sort of nested dicts and lists you get from loading JSON
+round trip, except for empty values, text that looks like something else (`"42"`, `"# title"`), and tables whose rows
+have different keys. See [Things That Will Not Work](https://github.com/matthewdeanmartin/markpickle/blob/main/docs/limitations.md).
 
 ### Splitting Files
 
@@ -185,18 +185,22 @@ SerializableTypes: TypeAlias = Union[
     ColumnsValuesTableType,
     dict[str, "SerializableTypes"],
     list["SerializableTypes"],
-    tuple["SerializableTypes"],
+    tuple["SerializableTypes", ...],
     str,
     int,
     float,
     bool,
     datetime.date,
     datetime.datetime,
+    complex,
+    decimal.Decimal,
+    uuid.UUID,
+    bytes,
     None,
 ]
 ```
 
-The deserialized types is the same except all Scalars are strings.
+The deserialized types are the same, except that all scalars are strings with `Config(infer_scalar_types=False)`.
 
 ## Schema Validation for Markdown
 

@@ -7,15 +7,22 @@ This module provides functions to serialize many Python types to Markdown.
 from __future__ import annotations
 
 import datetime
+import decimal
 import io
 import logging
 import textwrap
+import uuid
 from typing import Any, Callable, TextIO, cast
 
 from markpickle import python_to_tables, simplify_types, third_party_tables
 from markpickle.binary_streams import bytes_to_markdown
 from markpickle.config_class import Config
 from markpickle.mypy_types import DictTypes, SerializableTypes
+from markpickle.unicode_text import unicode_to_markdown
+
+SCALARS = (str, int, float, bool, datetime.date, complex, decimal.Decimal, uuid.UUID)
+CONTAINERS = (dict, list, set, frozenset, tuple)
+DEEPEST_HEADER = 6
 
 
 def dumps_all(
@@ -109,7 +116,13 @@ def dump_all(
     for docs, document in enumerate(value):
         if docs > 0:
             stream.write("---\n\n")
-        dump(document, stream, config, default)
+        builder = io.StringIO()
+        dump(document, builder, config, default)
+        text = builder.getvalue()
+        if docs < len(value) - 1 and not text.endswith("\n"):
+            # Otherwise the separator would be part of the text
+            text += "\n"
+        stream.write(text)
 
 
 def render_scalar(
@@ -120,7 +133,9 @@ def render_scalar(
     _header_level: int = 1,
 ) -> None:
     """Render a scalar value to Markdown"""
-    if isinstance(value, (str, int, float, bool)):
+    if isinstance(value, str) and config.preserve_formatting_as_unicode:
+        builder.write(unicode_to_markdown(value))
+    elif isinstance(value, (str, int, float, bool)):
         builder.write(str(value))
     elif isinstance(value, datetime.datetime):
         # Must check datetime before date: datetime is a subclass of date
@@ -140,6 +155,8 @@ def render_scalar(
     elif config.default:
         # fall back to user preferred, e.g. str()
         builder.write(config.default(value))
+    elif isinstance(value, (complex, decimal.Decimal, uuid.UUID)):
+        builder.write(str(value))
     else:
         raise NotImplementedError(f"Unknown scalar type: {type(value)}")
 
@@ -177,7 +194,10 @@ def dump(
     # dataclasses gained __getstate__ in 3.11; fall back to dataclasses.asdict on older Python.
     import dataclasses as _dc
 
-    if _dc.is_dataclass(value) and not isinstance(value, type):
+    if isinstance(value, SCALARS):
+        # Some of these have a __getstate__, but the state is not what we want to write.
+        pass
+    elif _dc.is_dataclass(value) and not isinstance(value, type):
         state: Any = cast(Any, value).__getstate__() if hasattr(value, "__getstate__") else _dc.asdict(value)
         if state:
             value = state
@@ -189,21 +209,18 @@ def dump(
             value["python_type"] = outtermost_type
 
     if isinstance(value, list):
-        render_list(builder, cast(list[SerializableTypes], value), config, indent=0, header_level=header_level)
-    # elif isinstance(value, dict) and all(isinstance(_, dict) for _ in value.values()):
-    #     for key, item in value.items():
-    #         builder.write(f"{ '#' * header_level} {key}")
-    #         render_dict(builder, item, config, indent=1, header_level=header_level)
+        render_list(builder, cast(list[SerializableTypes], value), config)
+    elif isinstance(value, tuple):
+        builder.write(_list_text(value, config))
     elif isinstance(value, dict):
         render_dict(builder, value, config, indent=0, header_level=header_level)
-    elif isinstance(value, (bool, datetime.date, datetime.datetime, float, int, str)):
+    elif isinstance(value, SCALARS):
         render_scalar(builder, value, config)
     elif simplify_types.can_class_to_dict(value):
         candidate_dict = cast(Any, simplify_types.class_to_dict(value))
         render_dict(builder, candidate_dict, config, indent=0, header_level=header_level)
-    elif default:
-        attempt = default(value)
-        builder.write(attempt)
+    elif default or config.default:
+        builder.write(cast(Callable[[object], str], default or config.default)(value))
     elif isinstance(value, (bytes,)):
         image_text = bytes_to_markdown("bytes", value, config)
         builder.write(image_text)
@@ -213,9 +230,55 @@ def dump(
         raise NotImplementedError(f"Can't dump type of {type(value)} with value of {value}")
 
 
-def python_to_atx_header(_builder: io.IOBase | TextIO, _data: list[DictTypes], _header_level: int, _indent: int):
-    """Write a nested dictionary as a series of ATX header sections"""
-    print("Not implemented yet")
+def _scalar_text(value: Any, config: Config) -> str:
+    """Render a scalar to a string"""
+    builder = io.StringIO()
+    render_scalar(builder, value, config)
+    return builder.getvalue()
+
+
+def is_flat_dict(value: dict[str, Any]) -> bool:
+    """
+    True if every value is a scalar.
+
+    >>> is_flat_dict({"a": 1})
+    True
+    >>> is_flat_dict({"a": [1]})
+    False
+    """
+    return not any(isinstance(item, CONTAINERS) for item in value.values())
+
+
+def _fits_in_table(rows: Any, config: Config) -> bool:
+    """True if rows are dicts that a table can hold: flat, and without bytes or line breaks"""
+    if not isinstance(rows, list) or not rows:
+        return False
+    for row in rows:
+        if not isinstance(row, dict) or not row or not is_flat_dict(row):
+            return False
+        if any(isinstance(value, bytes) for value in row.values()):
+            return False
+        if any("\n" in text for text in (*map(str, row), *(_scalar_text(value, config) for value in row.values()))):
+            return False
+    return True
+
+
+def _table_text(rows: list[DictTypes], config: Config) -> str:
+    """Render a table to a string"""
+    builder = io.StringIO()
+    python_to_tables.list_of_dict_to_markdown(builder, rows, formatter=lambda value: _scalar_text(value, config))
+    return builder.getvalue()
+
+
+def _child_dict_table_text(value: DictTypes, config: Config) -> str:
+    """Render a flat dict to a one-row table"""
+    if config.serialize_tables_tabulate_style:
+        # pylint: disable=broad-exception-caught
+        try:
+            return textwrap.indent(third_party_tables.to_table_tablulate_style(value), prefix=" ")
+        except Exception as ex:
+            logging.warning(f"Tabulate can't handle it, using the built-in table: {ex}")
+    return _table_text([value], config)
 
 
 def render_dict(
@@ -233,76 +296,89 @@ def render_dict(
     Returns:
         The current indentation level.
     """
-    if value is None:
+    if not value:
         # Nothing to write.
         return indent
 
+    if not config.serialize_headers_are_dict_keys or indent:
+        builder.write(textwrap.indent(_bullet_dict_text(value, config), "  " * indent))
+        return indent
+
+    if header_level > DEEPEST_HEADER:
+        raise ValueError(f"Markdown has {DEEPEST_HEADER} levels of headers, this dictionary is nested deeper")
+
     for key, item in value.items():
-        if not isinstance(item, (list, dict, set)):
-            # `- key : value` is not markdown
-            if config.serialize_headers_are_dict_keys and indent == 0:
-                # headers dict keys. Can't nest.
-                minibuilder = io.StringIO()
-                render_scalar(minibuilder, item, config)
-                seralialized_scalar = minibuilder.getvalue()
-                builder.write(f"{header_level * '#'} {key}\n\n{seralialized_scalar}\n\n")
-            else:
-                # This is ad hoc and not a markdown standard.
-                minibuilder = io.StringIO()
-                render_scalar(minibuilder, item, config)
-                seralialized_scalar = minibuilder.getvalue()
-                builder.write(f"{indent * '  '}{config.list_bullet_style} {key} : {seralialized_scalar}\n")
-        elif isinstance(item, list):
-            if item and isinstance(item[0], dict):
-                if config.serialize_headers_are_dict_keys and indent == 0:
-                    # headers dict keys. Can't nest.
-                    header = f"{header_level * '#'} {key}\n"
-                    builder.write(header)
-                else:
-                    # Some markdown parsers treat 1 space indents as 0!
-                    header = f"{indent * '  '}{config.list_bullet_style} {key}\n"
-                    builder.write(header)
-                # assume if first is dict, they all are
-                if config.serialize_child_dict_as_table:
-                    python_to_tables.list_of_dict_to_markdown(builder, cast(list[DictTypes], item), indent)
-                else:
-                    python_to_atx_header(builder, cast(list[DictTypes], item), header_level, indent)
-            else:
-                # Some markdown parsers treat 1 space indents as 0!
-                builder.write(f"{indent * '  '}{config.list_bullet_style} {key}\n")
-                render_list(builder, cast(list[SerializableTypes], item), config, indent + 1)
+        builder.write(f"{'#' * header_level} {key}\n")
+        if config.serialize_list_of_dicts_as_table and _fits_in_table(item, config):
+            builder.write(_table_text(cast(list[DictTypes], item), config))
+            continue
+        builder.write("\n")
+        if isinstance(item, (list, tuple)):
+            if item:
+                builder.write(_list_text(item, config) + "\n")
         elif isinstance(item, dict):
-            builder.write(f"{'#' * header_level} {key}\n\n")
-            if config.serialize_child_dict_as_table:
-                success = False
-                if config.serialize_tables_tabulate_style:
-                    # pylint: disable=broad-exception-caught
-                    try:
-                        table = third_party_tables.to_table_tablulate_style(item)
-                        table = textwrap.indent(table, prefix=" " * (indent + 1))
-                        builder.write(table)
-                        success = True
-                    except Exception:
-                        success = False
-                if not success:
-                    # Try again
-                    table = python_to_tables.dict_to_markdown(item, include_header=True, indent=indent + 1)
-                    builder.write(table)
+            if config.serialize_child_dict_as_table and _fits_in_table([item], config):
+                builder.write(_child_dict_table_text(item, config) + "\n")
             else:
-                render_dict(builder, item, config, indent=0, header_level=header_level + 1)
-            builder.write("\n")
-        elif config.serialize_child_dict_as_table:
-            try:
-                table = third_party_tables.to_table_tablulate_style(item)
-                table = textwrap.indent(table, prefix=" " * (indent + 1))
-                builder.write(table)
-            except Exception as ex:
-                logging.warning(f"Tabulate can't handle it either: {ex}")
-                raise NotImplementedError() from ex
+                render_dict(builder, item, config, header_level=header_level + 1)
         else:
-            raise NotImplementedError()
+            builder.write(f"{_scalar_text(item, config)}\n\n")
 
     return indent
+
+
+def _bullet_dict_text(value: DictTypes, config: Config) -> str:
+    """Render a dict as `- key : value`. This is ad hoc, not a markdown standard, and doesn't load back as a dict."""
+    parts: list[str] = []
+    for key, item in value.items():
+        if isinstance(item, dict):
+            nested = _bullet_dict_text(item, config)
+        elif isinstance(item, (list, tuple)):
+            nested = _list_text(item, config)
+        else:
+            parts.append(f"{config.list_bullet_style} {key} : {_scalar_text(item, config)}\n")
+            continue
+        parts.append(f"{config.list_bullet_style} {key}\n" + textwrap.indent(nested, "  "))
+    return "".join(parts)
+
+
+def _list_text(value: list[Any] | tuple[Any, ...], config: Config) -> str:
+    """Render a list or tuple to a string: a table, or bullets, or numbers."""
+    if config.serialize_list_of_dicts_as_table and _fits_in_table(value, config):
+        return _table_text(cast(list[DictTypes], value), config)
+
+    ordered = isinstance(value, tuple) and config.serialize_tuples_as_ordered_lists
+    parts: list[str] = []
+    marker = ""
+    number = 0
+    # A list below a scalar is written as the sublist of that scalar's bullet. It loads the same as in a bullet
+    # of its own, and is what people write.
+    after_scalar = False
+    for item in value:
+        if isinstance(item, (dict, list, tuple)):
+            if not item:
+                # Markdown can't represent it.
+                continue
+            if isinstance(item, dict):
+                builder = io.StringIO()
+                render_dict(builder, item, config)
+                text = builder.getvalue().rstrip("\n")
+            else:
+                text = _list_text(item, config).rstrip("\n")
+                first_line = text.split("\n", maxsplit=1)[0]
+                # A lone `-` below text would turn the text into a header
+                if after_scalar and not first_line.startswith("|") and " " in first_line.strip():
+                    parts.append(textwrap.indent(text, " " * (len(marker) + 1)) + "\n")
+                    after_scalar = False
+                    continue
+            after_scalar = False
+        else:
+            text = _scalar_text(item, config)
+            after_scalar = bool(text.strip())
+        number += 1
+        marker = f"{number}." if ordered else config.list_bullet_style
+        parts.append(f"{marker} {textwrap.indent(text, ' ' * (len(marker) + 1)).lstrip(' ')}\n")
+    return "".join(parts)
 
 
 def render_list(
@@ -310,7 +386,7 @@ def render_list(
     value: list[SerializableTypes],
     config: Config,
     indent: int = 0,
-    header_level: int = 1,
+    _header_level: int = 1,
 ) -> int:
     """
     Convert a Python list to Markdown.
@@ -320,38 +396,12 @@ def render_list(
         value: The list to be converted.
         config: Configuration object.
         indent: The current indentation level.
-        header_level: The current header level.
+        _header_level: Unused, headers in list items start over at level 1.
 
     Returns:
         The current indentation level.
     """
-    if not value:
-        return indent
-    # This list is a list of dictionaries and we want a big table.
-    if value and all(isinstance(_, dict) for _ in value) and config.serialize_child_dict_as_table:
-        python_to_tables.list_of_dict_to_markdown(builder, cast(list[DictTypes], value), indent)
-        return indent
-
-    # The list is not of dictionaries or we don't want tables.
-    for item in value:
-        if not isinstance(item, (list, dict, set)):
-            minibuilder = io.StringIO()
-            render_scalar(minibuilder, item, config)
-            seralialized_scalar = minibuilder.getvalue()
-            builder.write(f"{indent * '  '}{config.list_bullet_style} {seralialized_scalar}\n")
-        elif isinstance(item, list):
-            if item and isinstance(item[0], dict) and config.serialize_child_dict_as_table:
-                # assuming if the first is dict, they all are dict.
-                python_to_tables.list_of_dict_to_markdown(builder, cast(list[DictTypes], item), indent)
-            elif item and isinstance(item[0], dict):
-                raise NotImplementedError()
-            else:
-                render_list(builder, cast(list[SerializableTypes], item), config, indent + 1, header_level)
-        elif isinstance(item, dict):
-            # We don't want tables or we'd have handled it above.
-            render_dict(builder, item, config, indent + 1, header_level)
-        else:
-            raise NotImplementedError()
+    builder.write(textwrap.indent(_list_text(value, config), "  " * indent))
     return indent
 
 

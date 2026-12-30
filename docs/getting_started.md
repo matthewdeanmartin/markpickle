@@ -101,8 +101,8 @@ import markpickle
 from markpickle import Config
 
 config = Config()
-config.serialize_child_dict_as_table = False  # Use ATX headers instead of tables
-config.list_bullet_style = "*"                # Use * instead of -
+config.serialize_child_dict_as_table = True  # Use compact tables instead of ATX headers
+config.list_bullet_style = "*"               # Use * instead of -
 
 markpickle.dumps([1, 2, 3], config=config)
 # "* 1\n* 2\n* 3\n"

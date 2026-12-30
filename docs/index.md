@@ -26,16 +26,9 @@ print(data)
 # {'name': 'Alice', 'age': 30}
 ```
 
-## What's New in 2.0.0
+## What's New
 
-- Fixed datetime serialization (time component no longer lost)
-- Fixed negative integer deserialization (no longer becomes float)
-- Fixed 3-level nested dict support (no longer crashes)
-- Smarter table heuristics (non-flat dicts use ATX headers instead of broken tables)
-- Tuples serialize as ordered lists (`1. item`)
-- YAML front matter support
-- Unicode text formatting (bold/italic/monospace preserved as Unicode math symbols)
-- New scalar types: `complex`, `Decimal`, `UUID`
+See the [Change Log](CHANGELOG.md).
 
 ## Installation
 
