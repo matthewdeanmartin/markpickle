@@ -30,6 +30,8 @@ Felix
 
 becomes the python dict `{"Cat": {"Name": "Ringo", "Species": "Felix"}}`
 
+![The Convert panel turns a Markdown kit list into a Python dictionary containing Map, Compass and Torch.](https://raw.githubusercontent.com/matthewdeanmartin/markpickle/main/landing/static/screenshots/convert.png)
+
 See [examples](https://github.com/matthewdeanmartin/markpickle/blob/main/docs/examples.md) for representable types.
 
 Almost all markdown libraries use it as a way to generate HTML fragments from untrusted sources for insertion into some
